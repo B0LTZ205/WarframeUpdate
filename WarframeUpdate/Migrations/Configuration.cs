@@ -25,9 +25,6 @@
 
             // Create roles
             CreateRolesIfNotExist(context);
-
-            // Create default admin user (optional)
-            CreateDefaultAdminUser(context);
         }
 
         private void CreateRolesIfNotExist(ApplicationDbContext context)
@@ -45,41 +42,6 @@
             }
 
             context.SaveChanges();
-        }
-
-        private void CreateDefaultAdminUser(ApplicationDbContext context)
-        {
-            var userManager = new UserManager<ApplicationUser>(new UserStore<ApplicationUser>(context));
-
-            // Check if default admin exists
-            if (userManager.FindByName("admin@warframe.com") == null)
-            {
-                var user = new ApplicationUser
-                {
-                    UserName = "admin@warframe.com",
-                    Email = "admin@warframe.com",
-                    EmailConfirmed = true
-                };
-
-                var result = userManager.Create(user, "Admin@123");
-
-                if (result.Succeeded)
-                {
-                    userManager.AddToRole(user.Id, "SuperAdmin");
-
-                    // Create user profile
-                    var profile = new UserProfile
-                    {
-                        UserId = user.Id,
-                        FirstName = "Super",
-                        LastName = "Admin",
-                        CreatedAt = DateTime.UtcNow
-                    };
-
-                    context.UserProfiles.Add(profile);
-                    context.SaveChanges();
-                }
-            }
         }
     }
 }

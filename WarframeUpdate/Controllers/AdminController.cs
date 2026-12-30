@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Web;
@@ -49,6 +50,40 @@ namespace WarframeUpdate.Controllers
             }
         }
 
+        /// <summary>
+        /// Admins may not change a SuperAdmin's account; only another SuperAdmin can.
+        /// Returns a redirect with an error message when the action is not allowed, otherwise null.
+        /// </summary>
+        private ActionResult DenyIfProtected(string targetUserId)
+        {
+            if (User.IsInRole("SuperAdmin") || !UserManager.IsInRole(targetUserId, "SuperAdmin"))
+            {
+                return null;
+            }
+
+            TempData["ErrorMessage"] = "Only a SuperAdmin can change a SuperAdmin account.";
+            return RedirectToAction("UserDetails", new { id = targetUserId });
+        }
+
+        private void DeleteFileIfExists(string path)
+        {
+            try
+            {
+                if (System.IO.File.Exists(path))
+                {
+                    System.IO.File.Delete(path);
+                }
+            }
+            catch (IOException ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Could not delete {path}: {ex.Message}");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Could not delete {path}: {ex.Message}");
+            }
+        }
+
         // GET: Admin/Dashboard
         public ActionResult Dashboard()
         {
@@ -71,6 +106,7 @@ namespace WarframeUpdate.Controllers
         public ActionResult Users(int page = 1, string search = "", string sortBy = "username", string sortOrder = "asc")
         {
             const int pageSize = 10;
+            page = Math.Max(1, page);
 
             var query = db.Users.Include("UserProfile").AsQueryable();
 
@@ -157,6 +193,7 @@ namespace WarframeUpdate.Controllers
         public ActionResult ActivityLogs(int page = 1)
         {
             const int pageSize = 20;
+            page = Math.Max(1, page);
             var logs = db.AdminActivityLogs
                 .OrderByDescending(l => l.CreatedAt)
                 .Skip((page - 1) * pageSize)
@@ -187,31 +224,65 @@ namespace WarframeUpdate.Controllers
                 return HttpNotFound();
             }
 
+            var denied = DenyIfProtected(id);
+            if (denied != null)
+            {
+                return denied;
+            }
+
+            if (id == User.Identity.GetUserId())
+            {
+                TempData["ErrorMessage"] = "You cannot delete your own account.";
+                return RedirectToAction("UserDetails", new { id });
+            }
+
+            // Deleting an admin would also have to erase their part of the audit trail
+            if (db.AdminActivityLogs.Any(l => l.AdminUserId == id))
+            {
+                TempData["ErrorMessage"] = "This user has admin activity on record and cannot be deleted. Remove their admin access instead.";
+                return RedirectToAction("UserDetails", new { id });
+            }
+
             try
             {
+                var userName = user.UserName;
+
                 // Delete related data
+                db.TaskCompletions.RemoveRange(db.TaskCompletions.Where(c => c.CompletedBy == id));
+
                 var fileUploads = db.FileUploads.Where(f => f.UserId == id).ToList();
                 db.FileUploads.RemoveRange(fileUploads);
 
                 var subscriptions = db.EventSubscriptions.Where(s => s.UserId == id).ToList();
                 db.EventSubscriptions.RemoveRange(subscriptions);
 
+                var filesOnDisk = fileUploads
+                    .Select(u => Path.Combine(Server.MapPath("~/App_Data/Uploads"), u.StoredFileName))
+                    .ToList();
+
                 var profile = db.UserProfiles.FirstOrDefault(p => p.UserId == id);
                 if (profile != null)
                 {
+                    if (!string.IsNullOrEmpty(profile.ProfilePictureUrl))
+                    {
+                        filesOnDisk.Add(Server.MapPath(profile.ProfilePictureUrl));
+                    }
                     db.UserProfiles.Remove(profile);
                 }
 
                 db.Users.Remove(user);
                 db.SaveChanges();
 
-                LogAdminActivity($"Deleted User: {user.UserName}");
+                filesOnDisk.ForEach(DeleteFileIfExists);
+
+                LogAdminActivity($"Deleted User: {userName}");
                 TempData["SuccessMessage"] = "User deleted successfully.";
                 return RedirectToAction("Users");
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = $"An error occurred: {ex.Message}";
+                System.Diagnostics.Trace.TraceError($"Deleting user {id} failed: {ex}");
+                TempData["ErrorMessage"] = "The user could not be deleted.";
                 return RedirectToAction("UserDetails", new { id });
             }
         }
@@ -269,6 +340,12 @@ namespace WarframeUpdate.Controllers
                 return HttpNotFound();
             }
 
+            var denied = DenyIfProtected(id);
+            if (denied != null)
+            {
+                return denied;
+            }
+
             if (await UserManager.IsInRoleAsync(user.Id, "Admin"))
             {
                 await UserManager.RemoveFromRoleAsync(user.Id, "Admin");
@@ -290,7 +367,7 @@ namespace WarframeUpdate.Controllers
             var log = new AdminActivityLog
             {
                 AdminUserId = adminUserId,
-                Action = action,
+                Action = action.Length > 100 ? action.Substring(0, 100) : action, // column limit
                 Details = details,
                 CreatedAt = DateTime.UtcNow
             };
@@ -342,6 +419,12 @@ namespace WarframeUpdate.Controllers
                 return HttpNotFound();
             }
 
+            var denied = DenyIfProtected(id);
+            if (denied != null)
+            {
+                return denied;
+            }
+
             user.EmailConfirmed = false;
             db.SaveChanges();
 
@@ -390,6 +473,27 @@ namespace WarframeUpdate.Controllers
                 return HttpNotFound();
             }
 
+            var denied = DenyIfProtected(model.Id);
+            if (denied != null)
+            {
+                return denied;
+            }
+
+            if (db.Users.Any(u => u.Id != model.Id && u.UserName == model.UserName))
+            {
+                ModelState.AddModelError("UserName", "That username is already taken.");
+            }
+
+            if (db.Users.Any(u => u.Id != model.Id && u.Email == model.Email))
+            {
+                ModelState.AddModelError("Email", "That email is already in use.");
+            }
+
+            if (!ModelState.IsValid)
+            {
+                return View(model);
+            }
+
             user.UserName = model.UserName;
             user.Email = model.Email;
             user.EmailConfirmed = model.EmailConfirmed;
@@ -403,27 +507,41 @@ namespace WarframeUpdate.Controllers
             return RedirectToAction("UserDetails", new { id = user.Id });
         }
 
+        // POST: Admin/DeleteProfilePicture/5
         [HttpPost]
-[ValidateAntiForgeryToken]
-public ActionResult DeleteProfilePicture(string id)
-{
-    var profile = db.UserProfiles.FirstOrDefault(p => p.UserId == id);
+        [ValidateAntiForgeryToken]
+        public ActionResult DeleteProfilePicture(string id)
+        {
+            var profile = db.UserProfiles.FirstOrDefault(p => p.UserId == id);
 
-    if (profile == null)
-    {
-        TempData["ErrorMessage"] = "User profile was not found.";
-        return RedirectToAction("UserDetails", new { id });
-    }
+            if (profile == null)
+            {
+                TempData["ErrorMessage"] = "User profile was not found.";
+                return RedirectToAction("UserDetails", new { id });
+            }
 
-    profile.ProfilePictureUrl = null; // change this name if your column is different
-    db.SaveChanges();
+            var denied = DenyIfProtected(id);
+            if (denied != null)
+            {
+                return denied;
+            }
 
-    LogAdminActivity($"Deleted profile picture for user ID: {id}");
+            var pictureUrl = profile.ProfilePictureUrl;
+            profile.ProfilePictureUrl = null;
+            db.SaveChanges();
 
-    TempData["SuccessMessage"] = "Profile picture removed successfully.";
+            // Pictures are public files, so clearing the link alone would leave them reachable
+            if (!string.IsNullOrEmpty(pictureUrl))
+            {
+                DeleteFileIfExists(Server.MapPath(pictureUrl));
+            }
 
-    return RedirectToAction("UserDetails", new { id });
-}
+            LogAdminActivity($"Deleted profile picture for user ID: {id}");
+
+            TempData["SuccessMessage"] = "Profile picture removed successfully.";
+
+            return RedirectToAction("UserDetails", new { id });
+        }
     }
 
     /// <summary>

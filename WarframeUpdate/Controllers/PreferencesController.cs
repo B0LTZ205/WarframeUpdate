@@ -51,6 +51,11 @@ namespace WarframeUpdate.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> ToggleSubscription(string eventType)
         {
+            if (!Enum.GetNames(typeof(EventTypes)).Contains(eventType))
+            {
+                return new HttpStatusCodeResult(400);
+            }
+
             var userId = User.Identity.GetUserId();
             var subscription = await db.EventSubscriptions
                 .FirstOrDefaultAsync(s => s.UserId == userId && s.EventType == eventType);

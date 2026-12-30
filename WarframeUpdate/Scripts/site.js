@@ -2,6 +2,8 @@
     WARFRAME TRACKER — CLIENT SCRIPT
     ═══════════════════════════════════════════ */
 let dashboardRefreshing = false;
+let nextRefreshAt = 0;
+const REFRESH_RETRY_MS = 30 * 1000;
 // ── Server Clock ──────────────────────────────────────────
 function updateServerTime() {
     const el = document.getElementById('server-time');
@@ -28,47 +30,39 @@ function formatRemaining(ms) {
 
 function tickCountdowns() {
     const now = Date.now();
-    let shouldRefresh = false;
 
     document.querySelectorAll('.countdown[data-expiry]').forEach(el => {
-        const expiry = new Date(el.dataset.expiry).getTime();
-        const remaining = expiry - now;
-        if (remaining > 0) {
-            el.textContent = formatRemaining(remaining);
-        } else {
-            el.textContent = "UPDATING...";
+        const remaining = new Date(el.dataset.expiry).getTime() - now;
+        if (Number.isNaN(remaining)) {
+            el.textContent = '--';
+            return;
         }
+        el.textContent = remaining > 0 ? formatRemaining(remaining) : 'UPDATING...';
         // Turn red when under 30 minutes
-        if (remaining < 30 * 60 * 1000 && remaining > 0) {
-            el.classList.add('urgent');
-        } else {
-            el.classList.remove('urgent');
-        }
-
-        // Mark for refresh when timer expires
-        if (remaining <= 0 && !el.dataset.expired) {
-            el.dataset.expired = '1';
-            shouldRefresh = true;
-        }
+        el.classList.toggle('urgent', remaining > 0 && remaining < 30 * 60 * 1000);
     });
+}
 
-    // Refresh data when any timer expires
-    if (shouldRefresh) {
-        // Refresh data when any timer expires
-        if (shouldRefresh && !dashboardRefreshing) {
-            dashboardRefreshing = true;
+// Fetch new data once any timer runs out. The server may still hold the old data for a
+// little while, so keep retrying at a gentle pace until nothing on the page is expired.
+function refreshIfExpired() {
+    const now = Date.now();
+    if (dashboardRefreshing || now < nextRefreshAt) return;
 
-            refreshDashboardData().finally(() => {
-                dashboardRefreshing = false;
-            });
-        }
-    }
+    const expired = Array.from(document.querySelectorAll('.countdown[data-expiry], .cycle-timer[data-expiry]'))
+        .some(el => new Date(el.dataset.expiry).getTime() <= now);
+    if (!expired) return;
+
+    dashboardRefreshing = true;
+    refreshDashboardData().finally(() => {
+        dashboardRefreshing = false;
+        nextRefreshAt = Date.now() + REFRESH_RETRY_MS;
+    });
 }
 
 // ── Refresh Dashboard Data (Full Page Update) ────────────
 async function refreshDashboardData() {
     try {
-        console.log('[Dashboard] Fetching fresh data...');
         const response = await fetch(window.location.href, {
             method: 'GET',
             headers: {
@@ -92,32 +86,33 @@ async function refreshDashboardData() {
         const currentDashboard = document.querySelector('.dashboard');
         
         if (newDashboard && currentDashboard) {
+            const activeTab = document.querySelector('.fissure-tab.active')?.dataset.tab;
             currentDashboard.innerHTML = newDashboard.innerHTML;
-            console.log('[Dashboard] Dashboard updated');
             
-            // Reset expired flags on all countdowns
-            document.querySelectorAll('.countdown[data-expiry]').forEach(el => {
-                el.dataset.expired = '0';
-            });
-            
+            // Keep the fissure tab the user was looking at
+            if (activeTab) showFissureTab(activeTab);
+
+            const newStatus = newDoc.querySelector('.header-status');
+            const currentStatus = document.querySelector('.header-status');
+            if (newStatus && currentStatus) {
+                currentStatus.innerHTML = newStatus.innerHTML;
+            }
+
             // Update world state bar if it exists
             const newWorldState = newDoc.querySelector('.world-state-bar');
             const currentWorldState = document.querySelector('.world-state-bar');
             if (newWorldState && currentWorldState) {
                 currentWorldState.innerHTML = newWorldState.innerHTML;
-                console.log('[Dashboard] World state bar updated');
             }
             
             // Re-init animations on new cards
             initAnimations();
-            initFissureShowMore();
-            initFissureTabs();
+            initNavHighlight();
             
             // Trigger immediate countdown update
             tickCountdowns();
             tickCycleTimers();
             
-            console.log('[Dashboard] UI fully updated');
         }
     } catch (error) {
         console.error('[Dashboard] Refresh failed:', error);
@@ -158,11 +153,13 @@ function initAnimations() {
 }
 
 // ── Smooth Nav Highlight ─────────────────────────────────
+let navObserver = null;
 function initNavHighlight() {
+    if (navObserver) navObserver.disconnect();
     const sections = document.querySelectorAll('section[id]');
     const navLinks = document.querySelectorAll('.nav-link');
 
-    const observer = new IntersectionObserver(entries => {
+    navObserver = new IntersectionObserver(entries => {
         entries.forEach(entry => {
             if (entry.isIntersecting) {
                 navLinks.forEach(link => {
@@ -170,7 +167,7 @@ function initNavHighlight() {
                     link.style.borderColor = '';
                     link.style.background = '';
                 });
-                const active = document.querySelector(`.nav-link[href="#${entry.target.id}"]`);
+                const active = document.querySelector(`.nav-link[href$="#${entry.target.id}"]`);
                 if (active) {
                     active.style.color = 'var(--accent)';
                     active.style.borderColor = 'var(--accent-dim)';
@@ -180,69 +177,43 @@ function initNavHighlight() {
         });
     }, { threshold: 0.3 });
 
-    sections.forEach(s => observer.observe(s));
+    sections.forEach(s => navObserver.observe(s));
 }
 
 
 // ── Fissure Tabs (Normal / Steel Path) ───────────────────
-function initFissureTabs() {
-    document.querySelectorAll('.fissure-tab').forEach(function (tab) {
-        tab.addEventListener('click', function () {
-            var targetTab = this.getAttribute('data-tab');
-            document.querySelectorAll('.fissure-tab').forEach(function (t) {
-                t.classList.remove('active');
-            });
-            this.classList.add('active');
-            document.querySelectorAll('.fissure-panel').forEach(function (panel) {
-                panel.style.display = panel.id === 'panel-' + targetTab ? '' : 'none';
-            });
-        });
+function showFissureTab(name) {
+    document.querySelectorAll('.fissure-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.tab === name);
+    });
+    document.querySelectorAll('.fissure-panel').forEach(panel => {
+        panel.style.display = panel.id === 'panel-' + name ? '' : 'none';
     });
 }
 
+// Listen on the document so tabs keep working after the dashboard is replaced
+function initFissureTabs() {
+    document.addEventListener('click', e => {
+        const tab = e.target.closest('.fissure-tab');
+        if (tab) showFissureTab(tab.dataset.tab);
+    });
+}
 
-// ── Show More/Less for Fissures ──────────────────────────
-function initFissureShowMore() {
-    const showMoreBtn = document.getElementById('fissureShowMore');
-    
-    if (showMoreBtn) {
-        showMoreBtn.addEventListener('click', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            
-            const container = document.querySelector('.fissures-container');
-            
-            if (!container) {
-                console.error('Fissures container not found');
-                return;
-            }
-            
-            const hiddenRows = container.querySelectorAll('.fissure-hidden');
-            
-            if (hiddenRows.length > 0) {
-                // Show all hidden rows
-                hiddenRows.forEach(row => row.classList.remove('fissure-hidden'));
-                showMoreBtn.textContent = 'SHOW LESS';
-                showMoreBtn.classList.add('collapsed');
-                showMoreBtn.dataset.expanded = 'true';
-            } else {
-                // Hide rows again (show only first 5)
-                const itemsToShowInitially = 5;
-                const allRows = container.querySelectorAll('.fissure-row');
-                
-                allRows.forEach((row, index) => {
-                    if (index >= itemsToShowInitially) {
-                        row.classList.add('fissure-hidden');
-                    }
-                });
-                
-                const hiddenCount = allRows.length - itemsToShowInitially;
-                showMoreBtn.textContent = `SHOW MORE (${hiddenCount} MORE)`;
-                showMoreBtn.classList.remove('collapsed');
-                showMoreBtn.dataset.expanded = 'false';
-            }
-        });
-    }
+// ── Mobile Menu ──────────────────────────────────────────
+function initMobileMenu() {
+    const toggle = document.querySelector('.menu-toggle');
+    const header = document.querySelector('.header-inner');
+    if (!toggle || !header) return;
+
+    const setOpen = open => {
+        header.classList.toggle('nav-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+    };
+
+    toggle.addEventListener('click', () => setOpen(!header.classList.contains('nav-open')));
+    header.querySelectorAll('.header-nav .nav-link').forEach(link => {
+        link.addEventListener('click', () => setOpen(false));
+    });
 }
 
 // ── Init ─────────────────────────────────────────────────
@@ -254,13 +225,14 @@ document.addEventListener('DOMContentLoaded', () => {
     setUpdateTime();
     initAnimations();
     initNavHighlight();
-    initFissureShowMore();
     initFissureTabs();
+    initMobileMenu();
 
     // Tick every second
     setInterval(() => {
         updateServerTime();
         tickCountdowns();
         tickCycleTimers();
+        refreshIfExpired();
     }, 1000);
 });

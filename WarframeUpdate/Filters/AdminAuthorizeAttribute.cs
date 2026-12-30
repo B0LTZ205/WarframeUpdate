@@ -25,7 +25,8 @@ namespace WarframeUpdate.Filters
             if (!filterContext.HttpContext.User.IsInRole("Admin") && 
                 !filterContext.HttpContext.User.IsInRole("SuperAdmin"))
             {
-                filterContext.Result = new HttpUnauthorizedResult();
+                // Signed in but not an admin: a 401 would bounce them to the login page
+                filterContext.Result = new HttpStatusCodeResult(403);
             }
         }
     }

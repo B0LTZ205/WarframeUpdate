@@ -1,0 +1,50 @@
+﻿@model WarframeUpdate.Models.UserTask
+@{
+    ViewBag.Title = "New Task";
+}
+
+<div class="edit-profile-wrap">
+    <div class="edit-profile-card">
+        <div class="edit-profile-header">NEW TASK</div>
+        <div class="edit-profile-body">
+            @using (Html.BeginForm("Create", "Task", FormMethod.Post))
+            {
+                @Html.AntiForgeryToken()
+                @Html.ValidationSummary(true, "", new { @class = "val-summary" })
+
+                <div class="mb-3">
+                    @Html.LabelFor(m => m.Title, "TITLE", new { @class = "form-label" })
+                    @Html.TextBoxFor(m => m.Title, new { @class = "form-control", maxlength = 255 })
+                    @Html.ValidationMessageFor(m => m.Title, "", new { @class = "val-msg" })
+                </div>
+
+                <div class="mb-3">
+                    @Html.LabelFor(m => m.Description, "DESCRIPTION", new { @class = "form-label" })
+                    @Html.TextAreaFor(m => m.Description, 3, 40, new { @class = "form-control", maxlength = 1000 })
+                    @Html.ValidationMessageFor(m => m.Description, "", new { @class = "val-msg" })
+                </div>
+
+                <div class="mb-3">
+                    @Html.LabelFor(m => m.Priority, "PRIORITY", new { @class = "form-label" })
+                    @Html.EnumDropDownListFor(m => m.Priority, new { @class = "form-control" })
+                    @Html.ValidationMessageFor(m => m.Priority, "", new { @class = "val-msg" })
+                </div>
+
+                <div class="mb-4">
+                    @Html.LabelFor(m => m.DueDate, "DUE DATE", new { @class = "form-label" })
+                    @Html.TextBoxFor(m => m.DueDate, "{0:yyyy-MM-dd}", new { @class = "form-control", type = "date", min = "2000-01-01" })
+                    @Html.ValidationMessageFor(m => m.DueDate, "", new { @class = "val-msg" })
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:0.5rem;">
+                    <button type="submit" class="btn btn-primary btn-lg">CREATE TASK</button>
+                    <a href="@Url.Action("Index", "Task")" class="btn btn-secondary text-center">CANCEL</a>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    @Scripts.Render("~/bundles/jqueryval")
+}

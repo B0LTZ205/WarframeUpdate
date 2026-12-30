@@ -203,6 +203,15 @@ body {
     animation: blink 2s step-end infinite;
 }
 
+.status-dot--offline {
+    background: var(--red, #d84040);
+    box-shadow: 0 0 6px var(--red, #d84040);
+}
+
+.status-text--offline {
+    color: #e88080;
+}
+
 @keyframes blink {
     0%, 100% {
         opacity: 1;
@@ -407,6 +416,13 @@ body {
     animation-delay: 0.30s;
 }
 
+/* Arbitration only appears when the API has it; make room so the row still fits */
+@media (min-width: 1101px) {
+    .card--arbitration + .card--fissures {
+        grid-column: span 5;
+    }
+}
+
 /* ── Scrollable card bodies ─────────────────── */
 .nightwave-body {
     max-height: 420px;
@@ -439,8 +455,12 @@ body {
 }
 
 @media (max-width: 1100px) {
-    .card--sortie, .card--trader, .card--nightwave {
+    .card--sortie, .card--trader {
         grid-column: span 6;
+    }
+
+    .card--nightwave {
+        grid-column: span 12;
     }
 
     .card--archon {
@@ -456,7 +476,7 @@ body {
     }
 
     .card--arbitration {
-        grid-column: span 6;
+        grid-column: span 12;
     }
 
     .card--fissures {
@@ -1035,10 +1055,11 @@ body {
 
 .fissure-tier {
     flex-shrink: 0;
-    width: 3.5rem;
+    width: 4.25rem;
 }
 
 .tier-badge {
+    white-space: nowrap;
     font-family: var(--font-hud);
     font-size: 0.65rem;
     font-weight: 700;
@@ -2268,6 +2289,21 @@ body {
     flex-shrink: 0;
 }
 
+/* Keep the bar compact: long emails are cut short and the bell is icon-only */
+.auth-links .user-name {
+    display: inline-block;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+}
+
+@media (min-width: 1300px) {
+    .auth-links .notif-label {
+        display: none;
+    }
+}
+
 /* ── Mobile Navigation Toggle ───────────────── */
 .menu-toggle {
     display: none;
@@ -2298,8 +2334,8 @@ body {
     }
 }
 
-/* ── Responsive: header collapses (≤ 860px) ─── */
-@media (max-width: 860px) {
+/* ── Responsive: header collapses (≤ 1299px) ── */
+@media (max-width: 1299px) {
     .header-inner {
         flex-wrap: wrap;
         height: auto;
@@ -2357,6 +2393,9 @@ body {
             color: var(--accent);
         }
 
+}
+
+@media (max-width: 860px) {
     .world-state-bar,
     .dashboard {
         padding: 0 1rem;

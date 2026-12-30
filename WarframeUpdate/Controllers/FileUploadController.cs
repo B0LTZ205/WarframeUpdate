@@ -27,6 +27,7 @@ namespace WarframeUpdate.Controllers
         {
             var userId = User.Identity.GetUserId();
             const int pageSize = 10;
+            page = Math.Max(1, page);
 
             var files = db.FileUploads
                 .Where(f => f.UserId == userId)
@@ -78,18 +79,45 @@ namespace WarframeUpdate.Controllers
                     return View();
                 }
 
+                if (description != null && description.Length > 1000)
+                {
+                    ViewBag.ErrorMessage = "Description must be 1000 characters or fewer.";
+                    return View();
+                }
+
                 // Save file
                 var userId = User.Identity.GetUserId();
-                var fileUpload = SaveFile(file, userId, description);
+                SaveFile(file, userId, description);
 
-                ViewBag.SuccessMessage = "File uploaded successfully!";
+                TempData["SuccessMessage"] = "File uploaded successfully!";
                 return RedirectToAction("Index");
             }
             catch (Exception ex)
             {
-                ViewBag.ErrorMessage = $"An error occurred: {ex.Message}";
+                System.Diagnostics.Trace.TraceError($"Upload failed: {ex}");
+                ViewBag.ErrorMessage = "The file could not be uploaded. Please try again.";
                 return View();
             }
+        }
+
+        // GET: FileUpload/Download/5
+        // Files are stored in App_Data, which the web server never serves directly.
+        [HttpGet]
+        public ActionResult Download(int id)
+        {
+            var fileUpload = db.FileUploads.Find(id);
+            if (fileUpload == null || fileUpload.UserId != User.Identity.GetUserId())
+            {
+                return HttpNotFound();
+            }
+
+            var filePath = Path.Combine(Server.MapPath("~/App_Data/Uploads"), fileUpload.StoredFileName);
+            if (!System.IO.File.Exists(filePath))
+            {
+                return HttpNotFound();
+            }
+
+            return File(filePath, "application/octet-stream", fileUpload.OriginalFileName);
         }
 
         // GET: FileUpload/Delete/5
@@ -135,7 +163,8 @@ namespace WarframeUpdate.Controllers
             }
             catch (Exception ex)
             {
-                ViewBag.ErrorMessage = $"An error occurred while deleting: {ex.Message}";
+                System.Diagnostics.Trace.TraceError($"File delete failed: {ex}");
+                ViewBag.ErrorMessage = "The file could not be deleted. Please try again.";
                 return View(fileUpload);
             }
         }
@@ -162,6 +191,13 @@ namespace WarframeUpdate.Controllers
             }
 
             var extension = Path.GetExtension(file.FileName).ToLower();
+
+            if (Path.GetFileName(file.FileName).Length > 255)
+            {
+                result.IsValid = false;
+                result.ErrorMessage = "File name must be 255 characters or fewer.";
+                return result;
+            }
 
             if (!IsAllowedExtension(extension))
             {
@@ -216,7 +252,7 @@ namespace WarframeUpdate.Controllers
             var fileUpload = new FileUpload
             {
                 UserId = userId,
-                OriginalFileName = file.FileName,
+                OriginalFileName = Path.GetFileName(file.FileName),
                 StoredFileName = storedFileName,
                 FileExtension = extension,
                 FileType = GetFileType(extension),

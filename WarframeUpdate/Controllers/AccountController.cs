@@ -61,6 +61,31 @@ namespace WarframeUpdate.Controllers
             return View();
         }
 
+        /// <summary>
+        /// People sign in with their email, but an admin may have given them a different username.
+        /// </summary>
+        private async Task<ApplicationUser> FindByLoginAsync(string login)
+        {
+            return await UserManager.FindByEmailAsync(login) ?? await UserManager.FindByNameAsync(login);
+        }
+
+        /// <summary>
+        /// Sends an email, logging a failure instead of surfacing an error page.
+        /// </summary>
+        private async Task<bool> TrySendEmailAsync(string userId, string subject, string body)
+        {
+            try
+            {
+                await UserManager.SendEmailAsync(userId, subject, body);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError($"Could not send '{subject}': {ex.Message}");
+                return false;
+            }
+        }
+
         //
         // POST: /Account/Login
         [HttpPost]
@@ -73,17 +98,17 @@ namespace WarframeUpdate.Controllers
                 return View(model);
             }
 
-            var user = await UserManager.FindByNameAsync(model.Email);
+            var user = await FindByLoginAsync(model.Email);
 
-            if (user != null && !await UserManager.IsEmailConfirmedAsync(user.Id))
+            // Only reveal the account's state to someone who knows its password
+            if (user != null && !user.EmailConfirmed && await UserManager.CheckPasswordAsync(user, model.Password))
             {
                 ModelState.AddModelError("", "You must confirm your email before logging in.");
                 return View(model);
             }
 
-            // This doesn't count login failures towards account lockout
-            // To enable password failures to trigger account lockout, change to shouldLockout: true
-            var result = await SignInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, shouldLockout: false);
+            // Repeated failures lock the account (limits are set in IdentityConfig)
+            var result = await SignInManager.PasswordSignInAsync(user?.UserName ?? model.Email, model.Password, model.RememberMe, shouldLockout: true);
             switch (result)
             {
                 case SignInStatus.Success:
@@ -176,7 +201,7 @@ namespace WarframeUpdate.Controllers
                     <div style='background-color:#111827;padding:35px;font-family:Arial;color:white;'>
                         <h1 style='color:#60A5FA;'>Warframe Tracker</h1>
 
-                        <p>Hello {user.UserName},</p>
+                        <p>Hello {HttpUtility.HtmlEncode(user.UserName)},</p>
 
                         <p>Thanks for creating a Warframe Tracker account.</p>
 
@@ -196,7 +221,7 @@ namespace WarframeUpdate.Controllers
                     </div>
                     ";
 
-                    await UserManager.SendEmailAsync(
+                    ViewBag.EmailFailed = !await TrySendEmailAsync(
                         user.Id,
                         "Confirm Your Warframe Tracker Email",
                         body
@@ -248,7 +273,7 @@ namespace WarframeUpdate.Controllers
         {
             if (ModelState.IsValid)
             {
-                var user = await UserManager.FindByNameAsync(model.Email);
+                var user = await FindByLoginAsync(model.Email);
                 if (user == null)
                 {
                     // Don't reveal that the user does not exist or is not confirmed
@@ -269,7 +294,7 @@ namespace WarframeUpdate.Controllers
                         Warframe Tracker
                     </h1>
 
-                    <p>Hello {user.UserName},</p>
+                    <p>Hello {HttpUtility.HtmlEncode(user.UserName)},</p>
 
                     <p>
                         We received a request to reset your password.
@@ -293,11 +318,14 @@ namespace WarframeUpdate.Controllers
                 </div>
                 ";
 
-                await UserManager.SendEmailAsync(
+                // The confirmation page is the same either way, so it does not reveal which accounts exist
+                await TrySendEmailAsync(
                     user.Id,
                     "Reset Your Warframe Tracker Password",
                     body
-                );                return RedirectToAction("ForgotPasswordConfirmation", "Account");
+                );
+
+                return RedirectToAction("ForgotPasswordConfirmation", "Account");
             }
 
             // If we got this far, something failed, redisplay form
@@ -331,7 +359,7 @@ namespace WarframeUpdate.Controllers
             {
                 return View(model);
             }
-            var user = await UserManager.FindByNameAsync(model.Email);
+            var user = await FindByLoginAsync(model.Email);
             if (user == null)
             {
                 // Don't reveal that the user does not exist

@@ -21,7 +21,7 @@
         var vallisState = Model.VallisCycle.IsWarm ? "WARM" : "COLD";
         <div class="cycle-pill @(Model.VallisCycle.IsWarm ? "warm" : "cold")">
             <span class="cycle-icon">@Html.Raw(Model.VallisCycle.IsWarm ? "<i class=\"fas fa-temperature-high\"></i>" : "<i class=\"fas fa-snowflake\"></i>")</span>
-            <span class="cycle-label">ORBUS VALLIS</span>
+            <span class="cycle-label">ORB VALLIS</span>
             <span class="cycle-state">@vallisState</span>
             <span class="cycle-timer" data-expiry="@Model.VallisCycle.Expiry">--</span>
         </div>
@@ -43,7 +43,7 @@
     <section id="sortie" class="card card--sortie">
         <div class="card-header">
             <div class="card-title-block">
-                <span class="card-icon"><i class="fas fa-sword"></i></span>
+                <span class="card-icon"><i class="fas fa-khanda"></i></span>
                 <div>
                     <h2 class="card-title">DAILY SORTIE</h2>
                     @if (Model.Sortie != null)
@@ -104,7 +104,7 @@
             {
                 <div class="card-timer">
                     <span class="timer-label">@(Model.VoidTrader.Active ? "LEAVES IN" : "ARRIVES IN")</span>
-                    <span class="timer-value countdown" data-expiry="@Model.VoidTrader.Expiry">--:--:--</span>
+                    <span class="timer-value countdown" data-expiry="@(Model.VoidTrader.Active ? Model.VoidTrader.Expiry : Model.VoidTrader.Activation)">--:--:--</span>
                 </div>
             }
         </div>
@@ -323,7 +323,7 @@
                 <span class="card-icon">⚡</span>
                 <div>
                     <h2 class="card-title">INCARNON GENESIS</h2>
-                    <span class="card-subtitle">SET @Model.IncarnOn.SetNumber OF @Model.IncarnOn.TotalSets &nbsp;·&nbsp; RESETS SUNDAY</span>
+                    <span class="card-subtitle">STEEL PATH CIRCUIT &nbsp;·&nbsp; RESETS MONDAY</span>
                 </div>
             </div>
             <div class="card-timer">
@@ -335,11 +335,14 @@
             <div class="incarnon-list">
                 @foreach (var weapon in Model.IncarnOn.Weapons)
                 {
-                    var typeClass = weapon.Type.ToString().ToLower();
+                    var typeClass = weapon.Type.ToString().ToLower(); // empty for a weapon we don't know
                     var typeIcon = weapon.Type == WeaponType.Primary ? "⬡" :
                                    weapon.Type == WeaponType.Secondary ? "◈" : "⚔";
                     <div class="incarnon-row">
-                        <span class="incarnon-type-badge @typeClass">@typeIcon @weapon.Type.ToString().ToUpper()</span>
+                        @if (weapon.Type.HasValue)
+                        {
+                            <span class="incarnon-type-badge @typeClass">@typeIcon @weapon.Type.ToString().ToUpper()</span>
+                        }
                         <span class="incarnon-name">@weapon.Name</span>
                     </div>
                 }
@@ -588,6 +591,10 @@
                         </div>
                     }
                 }
+            }
+            else if (Model.Invasions != null && !Model.ApiOffline)
+            {
+                <div class="error-state">No active invasions</div>
             }
             else
             {

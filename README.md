@@ -14,7 +14,7 @@ Pulls real-time data from the [Warframe Status API](https://api.warframestat.us/
 - **Nightwave** — active challenges with reputation values and expiry timers
 - **Void Fissures** — active fissures filtered by tier, with live countdown timers
 - **Invasions** — ongoing invasions with faction rewards and completion percentage
-- **Incarnon Genesis** — current weekly weapon rotation (8-week cycle)
+- **Incarnon Genesis** — this week's Steel Path Circuit weapons, live from the API (with a built-in rotation as fallback)
 - **Arbitration** — current node, mission type, and enemy faction
 - **Cetus & Orb Vallis Cycles** — day/night and warm/cold cycle timers
 - **Darvo's Daily Deal** — discounted item with sale price and stock
@@ -48,7 +48,7 @@ Accessible only to users in the **Admin** role.
 
 | Layer | Technology |
 |---|---|
-| Framework | ASP.NET MVC 5 (.NET Framework 4.8) |
+| Framework | ASP.NET MVC 5 (.NET Framework 4.7.2) |
 | Language | C# |
 | ORM | Entity Framework 6 (Code First) |
 | Auth | ASP.NET Identity 2 |
@@ -93,7 +93,7 @@ WarframeUpdate/
 │   └── Site.css                 # Custom dark HUD theme
 │
 └── Filters/
-    └── AdminAuthorize.cs        # [AdminAuthorize] filter
+    └── AdminAuthorizeAttribute.cs # [AdminAuthorize] filter
 ```
 
 ---
@@ -102,7 +102,7 @@ WarframeUpdate/
 
 ### Prerequisites
 - Visual Studio 2019 or later
-- .NET Framework 4.8
+- .NET Framework 4.7.2 or later
 - SQL Server LocalDB (included with Visual Studio)
 
 ### Setup
@@ -127,15 +127,28 @@ WarframeUpdate/
 5. **Run the application**
    Press **F5** or click **IIS Express** to start.
 
+### Secrets
+
+Keys and passwords live in `WarframeUpdate/Web.secrets.config`, which is git-ignored. Copy
+`Web.secrets.config.example` to that name and fill it in:
+
+| Setting | Purpose |
+|---|---|
+| `SendGridApiKey`, `SendGridEmail` | Sending confirmation and password-reset emails |
+| `SeedAdminEmail`, `SeedAdminPassword` | Creates this SuperAdmin at startup if no such user exists |
+
+Without the SendGrid settings the site still runs, but an admin has to confirm new accounts by hand.
+
+### Deploying
+
+`Web.secrets.config` is not part of a Visual Studio publish. Upload it once to the site root on the
+server, next to `Web.config`. IIS never serves `.config` files to visitors. Publish with the
+**Release** configuration.
+
 ### Creating the first Admin account
 
-1. Register a new account through the app
-2. Confirm the email (check the link in the debug output or use the admin panel to force-confirm)
-3. Open the Package Manager Console and run:
-   ```sql
-   -- Find your user ID first, then assign the Admin role via the app
-   ```
-   Or manually assign the Admin role through SQL Server Object Explorer.
+Set `SeedAdminEmail` and `SeedAdminPassword` in `Web.secrets.config`, start the app, and log in. You can
+then remove both settings and promote other users from the admin panel.
 
 ---
 
@@ -145,14 +158,14 @@ The app queries `https://api.warframestat.us/pc/` for all game data. Each endpoi
 
 | Endpoint | Cache Duration |
 |---|---|
-| Sortie, Nightwave, Deals | 10 minutes |
+| Sortie, Nightwave, Deals, Circuit (Incarnon) | 10 minutes |
 | Void Trader, Archon Hunt | 30 minutes |
 | Invasions | 5 minutes |
 | Fissures | 30 seconds |
 | Cetus / Vallis cycles | 2 minutes |
 | Arbitration | 1 minute |
 
-If an API call fails or returns an error, the last cached response is served and the dashboard shows an offline indicator.
+If an API call fails, the last cached response is served, the header shows **LOTUS OFFLINE**, and the endpoint is retried after 30 seconds.
 
 ---
 

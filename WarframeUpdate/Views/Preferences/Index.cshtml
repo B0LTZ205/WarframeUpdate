@@ -72,6 +72,7 @@
                             body: `eventType=${encodeURIComponent(eventType)}&__RequestVerificationToken=${document.querySelector('input[name="__RequestVerificationToken"]')?.value || ''}`
                         });
 
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
                         const result = await response.json();
                         if (result.success) {
                             label.textContent = result.isSubscribed ? 'Enabled' : 'Disabled';
