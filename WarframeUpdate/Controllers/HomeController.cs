@@ -21,6 +21,7 @@ namespace WarframeUpdate.Controllers
 
             await CreateNightwaveReminderIfNeeded();
 
+            ViewBag.ApiOffline = vm.ApiOffline;
             return View(vm);
         }
 
@@ -35,7 +36,7 @@ namespace WarframeUpdate.Controllers
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"[HomeController] RefreshData error: {ex.Message}");
-                return Json(new { success = false, error = ex.Message }, JsonRequestBehavior.AllowGet);
+                return Json(new { success = false, error = "Unable to load game data." }, JsonRequestBehavior.AllowGet);
             }
         }
 

@@ -16,9 +16,9 @@
         <div class="col-md-6">
             <div class="btn-group" role="group">
                 <a href="@Url.Action("Index")" class="btn btn-outline-secondary @(ViewBag.Status == null ? "active" : "")">All</a>
-                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.Pending })" class="btn btn-outline-warning">Pending</a>
-                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.InProgress })" class="btn btn-outline-info">In Progress</a>
-                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.Completed })" class="btn btn-outline-success">Completed</a>
+                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.Pending })" class="btn btn-outline-warning @(ViewBag.Status == WarframeUpdate.Models.TaskStatus.Pending ? "active" : "")">Pending</a>
+                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.InProgress })" class="btn btn-outline-info @(ViewBag.Status == WarframeUpdate.Models.TaskStatus.InProgress ? "active" : "")">In Progress</a>
+                <a href="@Url.Action("Index", new { status = WarframeUpdate.Models.TaskStatus.Completed })" class="btn btn-outline-success @(ViewBag.Status == WarframeUpdate.Models.TaskStatus.Completed ? "active" : "")">Completed</a>
             </div>
         </div>
     </div>

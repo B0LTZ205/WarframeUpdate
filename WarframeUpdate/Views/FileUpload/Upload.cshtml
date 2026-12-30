@@ -69,8 +69,8 @@
                 <p style="font-family:var(--font-mono);font-size:0.6rem;color:var(--accent);letter-spacing:0.12em;margin:0 0 0.6rem;">ALLOWED FILE TYPES</p>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem 1.5rem;font-family:var(--font-mono);font-size:0.62rem;color:var(--text-muted);">
                     <div><span style="color:var(--text-dim);">IMAGES</span><br/>.jpg .jpeg .png .gif .bmp</div>
-                    <div><span style="color:var(--text-dim);">VIDEO</span><br/>.mp4 .avi .mov .mkv</div>
-                    <div><span style="color:var(--text-dim);">AUDIO</span><br/>.mp3 .wav .flac .aac</div>
+                    <div><span style="color:var(--text-dim);">VIDEO</span><br/>.mp4 .avi .mov .mkv .flv</div>
+                    <div><span style="color:var(--text-dim);">AUDIO</span><br/>.mp3 .wav .flac .aac .ogg</div>
                     <div><span style="color:var(--text-dim);">DOCUMENTS</span><br/>.pdf .doc .docx .txt .xls .xlsx</div>
                 </div>
             </div>
@@ -85,8 +85,8 @@
     var errorSpan  = document.getElementById('fileError');
     var uploadBtn  = document.getElementById('uploadBtn');
     var maxBytes   = 50 * 1024 * 1024;
-    var allowedExt = ['jpg','jpeg','png','gif','bmp','mp4','avi','mov','mkv',
-                      'mp3','wav','flac','aac','pdf','doc','docx','txt','xls','xlsx'];
+    var allowedExt = ['jpg','jpeg','png','gif','bmp','mp4','avi','mov','mkv','flv',
+                      'mp3','wav','flac','aac','ogg','pdf','doc','docx','txt','xls','xlsx'];
 
     function showError(msg) {
         errorSpan.textContent = msg;

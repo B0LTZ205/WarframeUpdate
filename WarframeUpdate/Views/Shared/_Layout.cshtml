@@ -27,26 +27,16 @@
                     <span class="logo-sub">MISSION TRACKER</span>
                 </div>
             </a>
-            <nav class="header-nav">
+            <button type="button" class="menu-toggle" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">☰</button>
+            <nav class="header-nav" id="site-nav">
                 <a href="@Url.Action("Index", "Home")" class="nav-link">HOME</a>
-                <a href="#sortie" class="nav-link">SORTIE</a>
-                <a href="#nightwave" class="nav-link">NIGHTWAVE</a>
-                <a href="#arbitration" class="nav-link">ARBITRATION</a>
-                <a href="#archonhunt" class="nav-link">ARCHON</a>
-                <a href="#fissures" class="nav-link">FISSURES</a>
-                <a href="#voidtrader" class="nav-link">BARO</a>
-                <a href="#invasions" class="nav-link">INVASIONS</a>
-
-                <!-- Files Dropdown -->
-                <!--<div class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle" href="#" id="fileDropdown" role="button" data-bs-toggle="dropdown">
-                        📁 Files
-                    </a>
-                    <ul class="dropdown-menu" aria-labelledby="fileDropdown">
-                        <li><a class="dropdown-item" href="@Url.Action("Index", "FileUpload")">My Files</a></li>
-                        <li><a class="dropdown-item" href="@Url.Action("Upload", "FileUpload")">Upload File</a></li>
-                    </ul>
-                </div>-->
+                <a href="@Url.Action("Index", "Home")#sortie" class="nav-link">SORTIE</a>
+                <a href="@Url.Action("Index", "Home")#nightwave" class="nav-link">NIGHTWAVE</a>
+                <a href="@Url.Action("Index", "Home")#arbitration" class="nav-link">ARBITRATION</a>
+                <a href="@Url.Action("Index", "Home")#archonhunt" class="nav-link">ARCHON</a>
+                <a href="@Url.Action("Index", "Home")#fissures" class="nav-link">FISSURES</a>
+                <a href="@Url.Action("Index", "Home")#voidtrader" class="nav-link">BARO</a>
+                <a href="@Url.Action("Index", "Home")#invasions" class="nav-link">INVASIONS</a>
 
                 @if (User.IsInRole("Admin") || User.IsInRole("SuperAdmin"))
                 {
@@ -58,8 +48,16 @@
                 }
             </nav>
             <div class="header-status">
-                <span class="status-dot"></span>
-                <span class="status-text">LOTUS ONLINE</span>
+                @if (ViewBag.ApiOffline == true)
+                {
+                    <span class="status-dot status-dot--offline"></span>
+                    <span class="status-text status-text--offline" title="Live data is unavailable. Showing the last known data.">LOTUS OFFLINE</span>
+                }
+                else
+                {
+                    <span class="status-dot"></span>
+                    <span class="status-text">LOTUS ONLINE</span>
+                }
             </div>
 
             <!-- Authentication links -->
@@ -69,7 +67,7 @@
                     <ul class="nav navbar-nav navbar-right">
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                <i class="fas fa-user-circle"></i> @User.Identity.Name
+                                <i class="fas fa-user-circle"></i> <span class="user-name" title="@User.Identity.Name">@User.Identity.Name</span>
                             </a>
                             <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
                                 <li>
@@ -96,8 +94,8 @@
                         </li>
                     </ul>
                     @*Notifications Button*@
-                    <a class="nav-link" href="@Url.Action("Index", "Notifications")">
-                        <i class="fas fa-bell"></i> Notifications
+                    <a class="nav-link" href="@Url.Action("Index", "Notifications")" title="Notifications" aria-label="Notifications">
+                        <i class="fas fa-bell"></i> <span class="notif-label">Notifications</span>
                         @Html.Action("UnreadCount", "Notifications")
                     </a>
                 }

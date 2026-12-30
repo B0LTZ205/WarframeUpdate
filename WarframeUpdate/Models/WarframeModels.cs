@@ -155,6 +155,9 @@ namespace WarframeTracker.Models
         [JsonProperty("active")]
         public bool Active { get; set; }
 
+        [JsonProperty("activation")]
+        public string Activation { get; set; }
+
         [JsonProperty("expiry")]
         public string Expiry { get; set; }
 
@@ -329,15 +332,29 @@ namespace WarframeTracker.Models
     public class IncarnOnWeapon
     {
         public string Name { get; set; }
-        public WeaponType Type { get; set; }
+        public WeaponType? Type { get; set; }     // null when the API lists a weapon we don't know yet
+    }
+
+    // Duviri cycle: also carries this week's Circuit rewards ("hard" = Steel Path = Incarnon adapters)
+    public class DuviriCycleModel
+    {
+        [JsonProperty("choices")]
+        public List<DuviriChoice> Choices { get; set; } = new List<DuviriChoice>();
+    }
+
+    public class DuviriChoice
+    {
+        [JsonProperty("category")]
+        public string Category { get; set; }
+
+        [JsonProperty("choices")]
+        public List<string> Choices { get; set; } = new List<string>();
     }
 
     public class IncarnOnWeekModel
     {
-        public int SetNumber { get; set; }        // 1-based set index
-        public int TotalSets { get; set; }
         public List<IncarnOnWeapon> Weapons { get; set; }
-        public DateTime NextReset { get; set; }   // next Sunday 00:00 UTC
+        public DateTime NextReset { get; set; }   // next Monday 00:00 UTC
     }
 
     // ── Archon Hunt ────────────────────────────────────────

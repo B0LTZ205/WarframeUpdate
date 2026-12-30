@@ -1,3 +1,5 @@
+using System.Configuration;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
@@ -12,26 +14,33 @@ namespace WarframeTracker.Services
     public class WarframeService
     {
         private static readonly HttpClient _client;
-        private static readonly string BaseUrl = "https://api.warframestat.us/";
+        private const string DefaultBaseUrl = "https://api.warframestat.us/";
 
-        // Simple in-memory cache: key -> (data, expiry)
-        private static readonly Dictionary<string, (object Data, DateTime Expiry)> _cache
-            = new Dictionary<string, (object, DateTime)>();
+        // After a failed request, wait this long before asking the API again. Without it,
+        // every page view during an outage would wait for ten requests to time out.
+        private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(30);
+
+        // Simple in-memory cache: key -> (data, expiry, stale). Stale means the last request failed,
+        // so Data is the last good response, or null if there has never been one.
+        private static readonly Dictionary<string, (object Data, DateTime Expiry, bool Stale)> _cache
+            = new Dictionary<string, (object, DateTime, bool)>();
 
         static WarframeService()
         {
             _client = new HttpClient();
-            _client.BaseAddress = new Uri(BaseUrl);
+            var baseUrl = ConfigurationManager.AppSettings["WarframeApiBaseUrl"];
+            _client.BaseAddress = new Uri(string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl);
             _client.DefaultRequestHeaders.Add("Accept", "application/json");
-            _client.Timeout = TimeSpan.FromSeconds(15);
+            _client.Timeout = TimeSpan.FromSeconds(8);
         }
 
         // ── Incarnon Genesis Rotation ──────────────────────────
-        // Resets every Sunday 00:00 UTC. Cycles through sets in order.
-        // Reference: Sunday 2024-01-07 00:00 UTC = Set 1.
-        // If the current set looks wrong in-game, adjust the reference date by ±1 week.
+        // The API publishes the live rotation (Steel Path Circuit rewards). The table below supplies
+        // weapon types, and a best-guess rotation for when the API is unavailable.
+        // Resets every Monday 00:00 UTC. Cycles through sets in order.
+        // Reference: Monday 2024-01-08 00:00 UTC = Set 1.
         private static readonly DateTime IncarnOnReferenceDate =
-            new DateTime(2024, 1, 7, 0, 0, 0, DateTimeKind.Utc);
+            new DateTime(2024, 1, 8, 0, 0, 0, DateTimeKind.Utc);
 
         private static readonly List<List<IncarnOnWeapon>> IncarnOnSets =
             new List<List<IncarnOnWeapon>>
@@ -102,24 +111,50 @@ namespace WarframeTracker.Services
             },
         };
 
-        public static IncarnOnWeekModel GetCurrentIncarnOn()
+        public static IncarnOnWeekModel GetCurrentIncarnOn(DuviriCycleModel duviri, DateTime now)
         {
-            var now = DateTime.UtcNow;
-            var weeksSinceRef = (int)Math.Floor((now - IncarnOnReferenceDate).TotalDays / 7.0);
-            var setIndex = ((weeksSinceRef % IncarnOnSets.Count) + IncarnOnSets.Count) % IncarnOnSets.Count;
+            var live = duviri?.Choices?
+                .FirstOrDefault(c => string.Equals(c.Category, "hard", StringComparison.OrdinalIgnoreCase))?
+                .Choices;
 
-            // Next Sunday 00:00 UTC
-            var daysUntilSunday = ((int)DayOfWeek.Sunday - (int)now.DayOfWeek + 7) % 7;
-            if (daysUntilSunday == 0) daysUntilSunday = 7;
-            var nextReset = now.Date.AddDays(daysUntilSunday);
+            List<IncarnOnWeapon> weapons;
+            if (live != null && live.Count > 0)
+            {
+                weapons = live.Select(ToIncarnOnWeapon).ToList();
+            }
+            else
+            {
+                var weeksSinceRef = (int)Math.Floor((now - IncarnOnReferenceDate).TotalDays / 7.0);
+                var setIndex = ((weeksSinceRef % IncarnOnSets.Count) + IncarnOnSets.Count) % IncarnOnSets.Count;
+                weapons = IncarnOnSets[setIndex];
+            }
+
+            // Next Monday 00:00 UTC
+            var daysUntilMonday = ((int)DayOfWeek.Monday - (int)now.DayOfWeek + 7) % 7;
+            if (daysUntilMonday == 0) daysUntilMonday = 7;
 
             return new IncarnOnWeekModel
             {
-                SetNumber  = setIndex + 1,
-                TotalSets  = IncarnOnSets.Count,
-                Weapons    = IncarnOnSets[setIndex],
-                NextReset  = nextReset,
+                Weapons = weapons,
+                NextReset = now.Date.AddDays(daysUntilMonday),
             };
+        }
+
+        // The API may send names as "DualToxocyst" or "AckAndBrunt"; match them to the table's spelling.
+        private static IncarnOnWeapon ToIncarnOnWeapon(string apiName)
+        {
+            var known = IncarnOnSets.SelectMany(s => s)
+                .FirstOrDefault(w => NormalizeWeaponName(w.Name) == NormalizeWeaponName(apiName));
+
+            return known ?? new IncarnOnWeapon
+            {
+                Name = Regex.Replace(apiName ?? "", "(?<=[a-z])(?=[A-Z])", " ")
+            };
+        }
+
+        private static string NormalizeWeaponName(string name)
+        {
+            return Regex.Replace((name ?? "").Replace("And", ""), "[^A-Za-z]", "").ToLowerInvariant();
         }
 
         public async Task<DashboardViewModel> GetDashboardAsync()
@@ -134,10 +169,11 @@ namespace WarframeTracker.Services
             var vallisCycleTask  = FetchAsync<VallisCycleModel>("pc/vallisCycle", TimeSpan.FromMinutes(2));
             var arbitrationTask  = FetchAsync<ArbitrationModel>("pc/arbitration", TimeSpan.FromMinutes(1));
             var archonHuntTask   = FetchAsync<ArchonHuntModel>("pc/archonHunt", TimeSpan.FromMinutes(30));
+            var duviriTask       = FetchAsync<DuviriCycleModel>("pc/duviriCycle", TimeSpan.FromMinutes(10));
 
             await Task.WhenAll(sortieTask, nightwaveTask, fissuresTask, voidTraderTask,
                                dailyDealsTask, invasionsTask, cetusCycleTask, vallisCycleTask,
-                               arbitrationTask, archonHuntTask);
+                               arbitrationTask, archonHuntTask, duviriTask);
 
             var (sortie, sortieStale)           = await sortieTask;
             var (nightwave, nightwaveStale)     = await nightwaveTask;
@@ -149,20 +185,12 @@ namespace WarframeTracker.Services
             var (vallisCycle, vallisStale)      = await vallisCycleTask;
             var (arbitration, arbitrationStale) = await arbitrationTask;
             var (archonHunt, archonHuntStale)   = await archonHuntTask;
+            var (duviri, _)                     = await duviriTask;
 
             var fissures = (fissuresRaw ?? new List<FissureModel>())
                 .Where(f => f.Expiry > DateTime.UtcNow && !f.IsStorm)
                 .OrderBy(f => f.Expiry)
                 .ToList();
-
-            // Log arbitration fields so we can see exactly what the API returned
-            if (arbitration != null)
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    $"[WarframeService] Arbitration fields — Node: '{arbitration.Node}' | " +
-                    $"Type: '{arbitration.Type}' | Enemy: '{arbitration.Enemy}' | " +
-                    $"Activation: '{arbitration.Activation}' | Expiry: '{arbitration.Expiry}'");
-            }
 
             // Discard only if BOTH node AND type look like transitional placeholder data.
             bool badNode = string.IsNullOrWhiteSpace(arbitration?.Node) ||
@@ -172,7 +200,6 @@ namespace WarframeTracker.Services
 
             if (arbitration != null && badNode && badType)
             {
-                System.Diagnostics.Debug.WriteLine("[WarframeService] Discarding transitional arbitration data (bad node + bad type)");
                 lock (_cache) { _cache.Remove("pc/arbitration"); }
                 arbitration = null;
             }
@@ -180,8 +207,6 @@ namespace WarframeTracker.Services
             bool apiOffline = sortieStale || nightwaveStale || fissuresStale || traderStale
                            || dealsStale  || invasionsStale || cetusStale    || vallisStale
                            || archonHuntStale;
-
-            System.Diagnostics.Debug.WriteLine($"[WarframeService] Dashboard loaded - ApiOffline: {apiOffline}, Fissures: {fissures.Count}");
 
             return new DashboardViewModel
             {
@@ -194,7 +219,7 @@ namespace WarframeTracker.Services
                 CetusCycle = cetusCycle,
                 VallisCycle = vallisCycle,
                 ApiOffline = apiOffline,
-                IncarnOn      = GetCurrentIncarnOn(),
+                IncarnOn      = GetCurrentIncarnOn(duviri, DateTime.UtcNow),
                 Arbitration   = arbitration,
                 ArchonHunt    = archonHunt,
             };
@@ -208,60 +233,41 @@ namespace WarframeTracker.Services
             {
                 if (_cache.TryGetValue(endpoint, out var cached))
                 {
+                    stale = (T)cached.Data;
                     if (cached.Expiry > DateTime.UtcNow)
                     {
-                        System.Diagnostics.Debug.WriteLine($"[WarframeService] Returning cached data for {endpoint}");
-                        return ((T)cached.Data, false);
+                        return (stale, cached.Stale);
                     }
-                    stale = (T)cached.Data;
                 }
             }
 
             try
             {
-                var url = $"{endpoint}?language=en";
-                System.Diagnostics.Debug.WriteLine($"[WarframeService] Fetching {url}");
-
-                var response = await _client.GetAsync(url);
-
-                if (!response.IsSuccessStatusCode)
+                using (var response = await _client.GetAsync($"{endpoint}?language=en"))
                 {
-                    System.Diagnostics.Debug.WriteLine(
-                        $"[WarframeService] HTTP {(int)response.StatusCode} for {endpoint} — serving stale cache");
-                    return (stale, stale != null);
-                }
+                    response.EnsureSuccessStatusCode();
 
-                var json = await response.Content.ReadAsStringAsync();
-
-                if (endpoint == "pc/invasions")
-                    System.Diagnostics.Debug.WriteLine($"[WarframeService] Raw invasions JSON: {json.Substring(0, Math.Min(500, json.Length))}...");
-
-                var data = JsonConvert.DeserializeObject<T>(json);
-
-                // Only cache if we got something meaningful back
-                if (data != null)
-                {
-                    lock (_cache)
+                    var data = JsonConvert.DeserializeObject<T>(await response.Content.ReadAsStringAsync());
+                    if (data != null)
                     {
-                        _cache[endpoint] = (data, DateTime.UtcNow.Add(cacheDuration));
+                        lock (_cache)
+                        {
+                            _cache[endpoint] = (data, DateTime.UtcNow.Add(cacheDuration), false);
+                        }
+                        return (data, false);
                     }
-                    System.Diagnostics.Debug.WriteLine($"[WarframeService] Successfully fetched {endpoint}");
                 }
-                else
-                {
-                    System.Diagnostics.Debug.WriteLine($"[WarframeService] Null deserialization for {endpoint} — serving stale cache");
-                }
-
-                return (data ?? stale, data == null && stale != null);
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[WarframeService] Error fetching {endpoint}: {ex.Message}");
-                if (stale != null)
-                    System.Diagnostics.Debug.WriteLine($"[WarframeService] Falling back to stale cache for {endpoint}");
-                return (stale, stale != null);
+                System.Diagnostics.Trace.TraceWarning($"[WarframeService] {endpoint} failed: {ex.Message}");
             }
-        }
 
+            lock (_cache)
+            {
+                _cache[endpoint] = (stale, DateTime.UtcNow.Add(RetryDelay), true);
+            }
+            return (stale, true);
+        }
     }
 }

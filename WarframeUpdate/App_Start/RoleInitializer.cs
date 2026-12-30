@@ -1,4 +1,5 @@
 using System;
+using System.Configuration;
 using Microsoft.AspNet.Identity;
 using Microsoft.AspNet.Identity.EntityFramework;
 using WarframeUpdate.Models;
@@ -24,13 +25,13 @@ namespace WarframeUpdate.App_Start
                     CreateRoleIfNotExists(roleManager, "Admin");
                     CreateRoleIfNotExists(roleManager, "User");
 
-                    // Create default admin account
-                    CreateDefaultAdminAccount(context);
+                    // Create the first admin account, if one is configured
+                    CreateConfiguredAdminAccount(context);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error initializing roles: {ex.Message}");
+                System.Diagnostics.Trace.TraceError($"Error initializing roles: {ex}");
             }
         }
 
@@ -42,13 +43,18 @@ namespace WarframeUpdate.App_Start
             }
         }
 
-        private static void CreateDefaultAdminAccount(ApplicationDbContext context)
+        private static void CreateConfiguredAdminAccount(ApplicationDbContext context)
         {
+            var adminEmail = ConfigurationManager.AppSettings["SeedAdminEmail"];
+            var adminPassword = ConfigurationManager.AppSettings["SeedAdminPassword"];
+
+            if (string.IsNullOrWhiteSpace(adminEmail) || string.IsNullOrWhiteSpace(adminPassword))
+            {
+                return;
+            }
+
             var userManager = new UserManager<ApplicationUser>(
                 new UserStore<ApplicationUser>(context));
-
-            const string adminEmail = "admin2@warframe.com";
-            const string adminPassword = "Admin2@123456"; // Change this to a secure password
 
             // Check if admin account already exists
             if (userManager.FindByEmail(adminEmail) == null)
@@ -56,7 +62,8 @@ namespace WarframeUpdate.App_Start
                 var adminUser = new ApplicationUser
                 {
                     UserName = adminEmail,
-                    Email = adminEmail
+                    Email = adminEmail,
+                    EmailConfirmed = true // login requires a confirmed email
                 };
 
                 var result = userManager.Create(adminUser, adminPassword);
@@ -70,7 +77,7 @@ namespace WarframeUpdate.App_Start
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine($"Error creating admin account: {string.Join(", ", result.Errors)}");
+                    System.Diagnostics.Trace.TraceError($"Error creating admin account: {string.Join(", ", result.Errors)}");
                 }
             }
         }

@@ -25,6 +25,12 @@ namespace WarframeUpdate
 
             var fromEmail = ConfigurationManager.AppSettings["SendGridEmail"];
 
+            if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(fromEmail))
+            {
+                throw new InvalidOperationException(
+                    "Email is not configured. Set SendGridApiKey and SendGridEmail in Web.secrets.config.");
+            }
+
             var client = new SendGridClient(apiKey);
 
             var from = new EmailAddress(fromEmail, "Warframe Tracker");
@@ -39,7 +45,12 @@ namespace WarframeUpdate
                 message.Body
             );
 
-            await client.SendEmailAsync(msg);
+            var response = await client.SendEmailAsync(msg);
+
+            if ((int)response.StatusCode >= 400)
+            {
+                throw new InvalidOperationException($"SendGrid rejected the email (HTTP {(int)response.StatusCode}).");
+            }
         }
     }
 
